@@ -2,6 +2,6 @@
 **/process.log
 *.o
 *.exe
-**/log1.txt
-**/log2.txt
-**/log3.txt
+**/tests
+**/build-win
+**/build-linux
