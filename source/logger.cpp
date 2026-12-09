@@ -78,9 +78,7 @@ int load_file(LogFile& log, const char* filename, int max_lines) {
 
     while (fgets(record, sizeof(record), log.file)) {
         time_t timestamp = get_record_time(record);
-        if (strlen(record) != RECORD_SIZE ||
-            record[RECORD_SIZE - 1] != '\n' ||
-            timestamp == -1) {
+        if (strlen(record) != RECORD_SIZE || record[RECORD_SIZE - 1] != '\n' || timestamp == -1) {
             fclose(log.file);
             log.file = fopen(filename, "w+");
             log.oldest = 0;
@@ -127,10 +125,9 @@ void write_log(LogFile& log, double temperature) {
 }
 
 void reorder_file(LogFile& log, int count, int max_lines) {
-    if (count < max_lines || log.oldest == 0) {
+    if (count < max_lines || log.oldest == 0)
         return;
-    }
-
+        
     size_t first_size = (max_lines - log.oldest) * RECORD_SIZE;
     size_t second_size = log.oldest * RECORD_SIZE;
 
@@ -201,11 +198,8 @@ int main(int argc, char* argv[]) {
         char* end = nullptr;
         double temperature = strtod(line.c_str(), &end);
 
-        if (end == line.c_str() ||
-            *end != '\0' ||
-            !isfinite(temperature)) {
+        if (end == line.c_str() || *end != '\0' || !isfinite(temperature))
             continue;
-        }
 
         for (int i = 0; i < 3; i++) {
             sums[i] += temperature;
