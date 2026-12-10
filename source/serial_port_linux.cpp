@@ -14,24 +14,30 @@ SerialPortHandle open_serial_port(const std::string& port) {
 
     tcgetattr(fd, &tty);
     cfmakeraw(&tty);
+    tty.c_cc[VMIN] = 0;
+    tty.c_cc[VTIME] = 10;
     tcsetattr(fd, TCSANOW, &tty);
 
     return fd;
 }
 
 int serial_read_line(SerialPortHandle fd, std::string& line) {
-    line.clear();
-
     char ch;
 
-    while (read(fd, &ch, 1) > 0) {
-        if (ch == '\n')
-            return 1;
-        if (ch != '\r')
-            line += ch;
-    }
+    while (true) {
+        const auto bytes_read = read(fd, &ch, 1);
+        if (bytes_read <= 0) {
+            return bytes_read == 0 ? 0 : -1;
+        }
 
-    return -1;
+        if (ch == '\n') {
+            return 1;
+        }
+
+        if (ch != '\r') {
+            line += ch;
+        }
+    }
 }
 
 bool serial_write(SerialPortHandle fd, const std::string& data) {

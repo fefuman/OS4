@@ -58,6 +58,7 @@ SerialPortHandle open_serial_port(const std::string& port) {
     }
 
     COMMTIMEOUTS timeouts{};
+    timeouts.ReadTotalTimeoutConstant = 1000;
 
     if (!SetCommTimeouts(handle, &timeouts)) {
         std::cerr << "SetCommTimeouts failed\n";
@@ -69,8 +70,6 @@ SerialPortHandle open_serial_port(const std::string& port) {
 }
 
 int serial_read_line(SerialPortHandle fd, std::string& line) {
-    line.clear();
-
     char ch;
     DWORD bytes_read;
 
@@ -80,7 +79,7 @@ int serial_read_line(SerialPortHandle fd, std::string& line) {
         }
 
         if (bytes_read == 0) {
-            return -1;
+            return 0;
         }
 
         if (ch == '\n') {

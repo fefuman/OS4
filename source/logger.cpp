@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <sstream>
 #include <iomanip>
+#include <filesystem>
 #include "common.h"
 #include "serial_port.h"
 
@@ -24,7 +25,12 @@ const char* LOG_FILES[3] = {
     "log3.txt"
 };
 
-const int MAX_LINES[3] = {10, 10, 10};
+const int RETENTION_SECONDS = 60;
+const int MAX_LINES[3] = {
+    RETENTION_SECONDS / PERIODS[0] + 1,
+    10,
+    10
+};
 const int PERIODS[3] = {2, 10, 30};
 const int RECORD_SIZE = 35;
 
@@ -153,6 +159,58 @@ void reorder_file(LogFile& log, int count, int max_lines) {
     log.oldest = 0;
 }
 
+bool expire_records(LogFile& log, const char* filename, int& count,
+                    int capacity, std::time_t now) {
+    if (count == 0) {
+        return true;
+    }
+
+    const size_t next = log.oldest;
+    const size_t first = count == capacity ? next : 0;
+    std::string retained;
+    char record[RECORD_SIZE + 1]{};
+
+    for (int i = 0; i < count; ++i) {
+        const size_t index = (first + i) % count;
+
+        if (std::fseek(log.file, index * RECORD_SIZE, SEEK_SET) != 0 ||
+            std::fread(record, 1, RECORD_SIZE, log.file) != RECORD_SIZE) {
+            return false;
+        }
+
+        if (std::difftime(now, get_record_time(record)) < RETENTION_SECONDS) {
+            retained.append(record, RECORD_SIZE);
+        }
+    }
+
+    if (retained.size() == count * RECORD_SIZE) {
+        return std::fseek(log.file, next * RECORD_SIZE, SEEK_SET) == 0;
+    }
+
+    rewind(log.file);
+    if (std::fwrite(retained.data(), 1, retained.size(), log.file) != retained.size()) {
+        return false;
+    }
+
+    const int close_result = std::fclose(log.file);
+    log.file = nullptr;
+    if (close_result != 0) {
+        return false;
+    }
+
+    std::error_code error;
+    std::filesystem::resize_file(filename, retained.size(), error);
+    if (error) {
+        return false;
+    }
+
+    log.file = std::fopen(filename, "r+b");
+    count = static_cast<int>(retained.size() / RECORD_SIZE);
+    log.oldest = count;
+
+    return log.file && std::fseek(log.file, 0, SEEK_END) == 0;
+}
+
 int main(int argc, char* argv[]) {
     if (argc < 2) {
         cerr << "Usage: logger <serial_port>\n";
@@ -189,17 +247,50 @@ int main(int argc, char* argv[]) {
 
     cout << "Logger started on " << argv[1] << '\n';
 
-    while (working) {
-        string line;
+    
 
-        if (serial_read_line(fd, line) == -1)
+    std::string line;
+    auto next_cleanup = Clock::now();
+    int exit_code = 0;
+
+    while (working) {
+        if (Clock::now() >= next_cleanup) {
+            const auto now = std::time(nullptr);
+
+            for (int i = 0; i < 3; ++i) {
+                if (!expire_records(logs[i], LOG_FILES[i], log_sizes[i],
+                                    MAX_LINES[i], now)) {
+                    std::cerr << "Cannot expire records in " << LOG_FILES[i] << '\n';
+                    exit_code = 1;
+                    break;
+                }
+            }
+
+            if (exit_code != 0) {
+                break;
+            }
+
+            next_cleanup = Clock::now() + std::chrono::seconds(1);
+        }
+
+        const int result = serial_read_line(fd, line);
+        if (result == 0) {
+            continue;
+        }
+        if (result == -1 || !working) {
             break;
+        }
 
         char* end = nullptr;
-        double temperature = strtod(line.c_str(), &end);
+        double temperature = std::strtod(line.c_str(), &end);
 
-        if (end == line.c_str() || *end != '\0' || !isfinite(temperature))
+        if (end == line.c_str() ||
+            *end != '\0' ||
+            !std::isfinite(temperature)) {
+            line.clear();
             continue;
+        }
+        line.clear();
 
         for (int i = 0; i < 3; i++) {
             sums[i] += temperature;
@@ -209,32 +300,36 @@ int main(int argc, char* argv[]) {
         Clock::time_point current = Clock::now();
 
         for (int i = 0; i < 3; i++) {
-            if (current - start[i] >= chrono::seconds(PERIODS[i])) {
+            if (current - start[i] >= std::chrono::seconds(PERIODS[i])) {
                 if (counts[i] > 0) {
                     write_log(logs[i], sums[i] / counts[i]);
 
-                    log_sizes[i] = min(log_sizes[i] + 1, MAX_LINES[i]);
-
+                    log_sizes[i] = std::min(log_sizes[i] + 1, MAX_LINES[i]);
                     logs[i].oldest = (logs[i].oldest + 1) % MAX_LINES[i];
 
-                    if (log_sizes[i] == MAX_LINES[i] &&
-                        logs[i].oldest == 0) {
+                    if (log_sizes[i] == MAX_LINES[i] && logs[i].oldest == 0) {
                         rewind(logs[i].file);
                     }
                 }
 
                 sums[i] = 0;
                 counts[i] = 0;
-
                 start[i] = current;
             }
         }
     }
 
-    for (int i = 0; i < 3; i++) 
-        reorder_file(logs[i], log_sizes[i], MAX_LINES[i]);
+    for (int i = 0; i < 3; i++) {
+        if (logs[i].file) {
+            if (exit_code == 0) {
+                reorder_file(logs[i], log_sizes[i], MAX_LINES[i]);
+            }
+            std::fclose(logs[i].file);
+        }
+    }
 
-    cout << "Logger stopped\n";
+    std::cout << "Logger stopped\n";
+    close_serial_port(fd);
 
-    return 0;
+    return exit_code;
 }
