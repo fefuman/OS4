@@ -64,9 +64,9 @@ time_t get_record_time(const char* record) {
 }
 
 int load_file(LogFile& log, const char* filename, int max_lines) {
-    log.file = fopen(filename, "r+");
+    log.file = fopen(filename, "r+b");
     if (!log.file) {
-        log.file = fopen(filename, "w+");
+        log.file = fopen(filename, "w+b");
         log.oldest = 0;
         return 0;
     }
@@ -80,7 +80,7 @@ int load_file(LogFile& log, const char* filename, int max_lines) {
         time_t timestamp = get_record_time(record);
         if (strlen(record) != RECORD_SIZE || record[RECORD_SIZE - 1] != '\n' || timestamp == -1) {
             fclose(log.file);
-            log.file = fopen(filename, "w+");
+            log.file = fopen(filename, "w+b");
             log.oldest = 0;
             return 0;
         }
@@ -93,7 +93,7 @@ int load_file(LogFile& log, const char* filename, int max_lines) {
 
     if (count > max_lines) {
         fclose(log.file);
-        log.file = fopen(filename, "w+");
+        log.file = fopen(filename, "w+b");
         log.oldest = 0;
         return 0;
     }
