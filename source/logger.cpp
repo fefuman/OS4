@@ -26,12 +26,8 @@ const char* LOG_FILES[3] = {
 };
 
 const int RETENTION_SECONDS = 60;
-const int MAX_LINES[3] = {
-    RETENTION_SECONDS / PERIODS[0] + 1,
-    10,
-    10
-};
 const int PERIODS[3] = {2, 10, 30};
+const int MAX_LINES[3] = {10, 10, 10};
 const int RECORD_SIZE = 35;
 
 void signal_handler(int) {
