@@ -26,9 +26,9 @@ const char* LOG_FILES[3] = {
 };
 
 const int RETENTION_SECONDS = 60;
-const int PERIODS[3] = {2, 10, 30};
+const int PERIODS[3] = {1, 10, 30};
 const int MAX_LINES[3] = {10, 10, 10};
-const int RECORD_SIZE = 35;
+const int RECORD_SIZE = 28;
 
 void signal_handler(int) {
     working = 0;
@@ -46,7 +46,7 @@ string make_record(time_t timestamp, double temperature) {
     char record[RECORD_SIZE + 1];
 
     strftime(record, 20, "%Y-%m-%d %H:%M:%S", &time);
-    snprintf(record + 19, sizeof(record) - 19, " | %12.2f\n", temperature);
+    snprintf(record + 19, sizeof(record) - 19, " | %.2f\n", temperature);
 
     return record;
 }
@@ -156,55 +156,55 @@ void reorder_file(LogFile& log, int count, int max_lines) {
 }
 
 bool expire_records(LogFile& log, const char* filename, int& count,
-                    int capacity, std::time_t now) {
+                    int capacity, time_t now) {
     if (count == 0) {
         return true;
     }
 
     const size_t next = log.oldest;
     const size_t first = count == capacity ? next : 0;
-    std::string retained;
+    string retained;
     char record[RECORD_SIZE + 1]{};
 
     for (int i = 0; i < count; ++i) {
         const size_t index = (first + i) % count;
 
-        if (std::fseek(log.file, index * RECORD_SIZE, SEEK_SET) != 0 ||
-            std::fread(record, 1, RECORD_SIZE, log.file) != RECORD_SIZE) {
+        if (fseek(log.file, index * RECORD_SIZE, SEEK_SET) != 0 ||
+            fread(record, 1, RECORD_SIZE, log.file) != RECORD_SIZE) {
             return false;
         }
 
-        if (std::difftime(now, get_record_time(record)) < RETENTION_SECONDS) {
+        if (difftime(now, get_record_time(record)) < RETENTION_SECONDS) {
             retained.append(record, RECORD_SIZE);
         }
     }
 
     if (retained.size() == count * RECORD_SIZE) {
-        return std::fseek(log.file, next * RECORD_SIZE, SEEK_SET) == 0;
+        return fseek(log.file, next * RECORD_SIZE, SEEK_SET) == 0;
     }
 
     rewind(log.file);
-    if (std::fwrite(retained.data(), 1, retained.size(), log.file) != retained.size()) {
+    if (fwrite(retained.data(), 1, retained.size(), log.file) != retained.size()) {
         return false;
     }
 
-    const int close_result = std::fclose(log.file);
+    const int close_result = fclose(log.file);
     log.file = nullptr;
     if (close_result != 0) {
         return false;
     }
 
-    std::error_code error;
-    std::filesystem::resize_file(filename, retained.size(), error);
+    error_code error;
+    filesystem::resize_file(filename, retained.size(), error);
     if (error) {
         return false;
     }
 
-    log.file = std::fopen(filename, "r+b");
+    log.file = fopen(filename, "r+b");
     count = static_cast<int>(retained.size() / RECORD_SIZE);
     log.oldest = count;
 
-    return log.file && std::fseek(log.file, 0, SEEK_END) == 0;
+    return log.file && fseek(log.file, 0, SEEK_END) == 0;
 }
 
 int main(int argc, char* argv[]) {
